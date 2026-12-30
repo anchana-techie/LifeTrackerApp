@@ -647,7 +647,7 @@ function buildDay() {
   wrap.append(buildSleep(date));
   wrap.append(buildWork(date));
 
-  if (S.idx.products) wrap.append(buildProducts(date));
+  if (S.idx.products || S.data.sheets.buy) wrap.append(buildBoughtLink(date));
   return wrap;
 }
 
@@ -959,6 +959,27 @@ function renderProfileBox() {
     return;
   }
   fill(box, profileForm(() => { renderProfileBox(); if (S.tab === 'log') renderLog(); }));
+}
+
+/** Today: what was bought that day; buying itself happens in Buy list → Quick buy */
+function buildBoughtLink(date) {
+  const names = new Map();
+  (S.idx.products?.items || []).forEach(n => { if (S.idx.products.sets[n]?.has(date)) names.set(norm(n), n); });
+  (S.data.oneTime || []).forEach(o => { if (o.date === date) names.set(norm(o.product), o.product); });
+  const month = MONTHS[parseKey(date).getMonth()];
+  const price = n => (S.data.sheets.buy?.months[month] || []).find(i => norm(i.product) === norm(n))?.cost;
+  const list = [...names.values()];
+  const go = () => {
+    S.buyMonth = month; S.buyDraft = null; S.buyEdit = false;
+    switchTab('buy');
+    setTimeout(() => { const s = $('#qbSearch'); s?.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' }); s?.focus({ preventScroll: true }); }, 120);
+  };
+  const isToday = date === todayKey();
+  return section('shopping-bag', isToday ? 'Bought today' : 'Bought', () => plural(list.length, 'item'),
+    list.length ? h('div', { class: 'bought-today' }, list.map(n => h('span', { class: 'bought-today-item' }, icon(iconFor(n, 'products')), ' ', n,
+      Number(price(n)) > 0 ? h('b', null, ' ' + rupee(Number(price(n)))) : null)))
+      : h('p', { class: 'sub', style: 'margin:0 0 10px' }, isToday ? 'Nothing logged yet today.' : 'Nothing bought on this day.'),
+    S.readOnly ? null : h('button', { class: 'btn ghost', type: 'button', onclick: go }, icon('bolt'), isToday ? ' Log a purchase in Buy list' : ' Open Buy list'));
 }
 
 function buildProducts(date) {

@@ -1159,3 +1159,8 @@ html.standalone body { -webkit-tap-highlight-color: transparent; }
 .catx-track i { display: block; height: 100%; width: var(--w); background: var(--cat); border-radius: 99px; transform-origin: left; animation: mnGrow .7s cubic-bezier(.2, .8, .2, 1) both; }
 .catx-row .muted { font-size: .8rem; }
 @media (prefers-reduced-motion: reduce) { .qb-tile, .catx-track i { animation: none; } }
+
+/* Today: what was bought that day */
+.bought-today { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.bought-today-item { display: inline-flex; align-items: center; gap: 2px; padding: 6px 12px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; font-size: .88rem; }
+.bought-today-item b { color: var(--ink); font-weight: 700; margin-left: 6px; }

@@ -220,6 +220,8 @@ function applyLocal(action, p) {
     if (!p.status && !p.note) delete days[p.date]; else days[p.date] = { status: p.status || '', note: p.note || '' };
   } else if (['addFood', 'updateFood', 'deleteFood', 'saveDiet'].includes(action)) {
     if (typeof Food !== 'undefined') Food.applyLocal(action, p);
+  } else if (action === 'setCategories') {
+    if (typeof Cats !== 'undefined') Cats.applyLocal(action, p);
   } else if (['saveMoney', 'deleteMoney', 'saveBill', 'deleteBill', 'setSavingsItems'].includes(action)) {
     if (typeof Money !== 'undefined') Money.applyLocal(action, p);
   } else if (action === 'saveTask') {
@@ -269,6 +271,7 @@ async function loadSheet({ quiet = false } = {}) {
     data.sleep ||= { days: {} };
     data.tasks ||= {};
     data.work ||= { days: {} };
+    data.categories ||= { items: {}, defaults: [] };
     if (hidesPeriod()) data.sheets.period = null;   // male accounts: no period tracking or analysis
     S.data = data;
     buildIndex();
@@ -782,6 +785,39 @@ const sleepCutoff = () => { const v = Number(store.get('sleepCutoff', 4)); retur
 const clockMins = t => { const [hh, mm] = t.split(':').map(Number); return hh * 60 + mm; };
 const durText = m => `${Math.floor(m / 60)}h ${pad(m % 60)}m`;
 
+/** saves the current time as wake-up or bedtime; just after midnight, bedtime belongs to the day that ended */
+function stampSleep(kind, date = todayKey()) {
+  const now = nowHM();
+  let target = date;
+  if (kind === 'sleep' && clockMins(now) < sleepCutoff() * 60 && addDays(date, -1) >= S.idx.first) target = addDays(date, -1);
+  sendQuick('setSleep', { date: target, kind, time: now });
+  if (target !== date) toast(`Saved as bedtime for ${fmt(target)}, since it is past midnight.`);
+  return { target, time: now };
+}
+
+/* ---------- home-screen shortcuts: ./?do=wake | sleep | buy (long-press the app icon) ---------- */
+const SHORTCUT = (() => { try { return new URLSearchParams(location.search).get('do') || ''; } catch { return ''; } })();
+function runShortcut() {
+  if (!SHORTCUT || runShortcut.done) return;
+  runShortcut.done = true;
+  try { history.replaceState(null, '', location.pathname); } catch { /* ignore */ }
+  if (!S.data || S.groupMode || S.readOnly) return;
+  const t = todayKey();
+  if (SHORTCUT === 'wake' || SHORTCUT === 'sleep') {
+    if (t < S.idx.first || t > S.idx.last) return toast(`Your ${S.idx.year} file does not cover today. Upload this year's file first.`, true);
+    const was = S.data.sleep.days[t]?.[SHORTCUT];
+    const r = stampSleep(SHORTCUT, t);
+    switchTab('log');
+    const time = new Date(`2000-01-01T${r.time}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    toast(SHORTCUT === 'wake' ? `Good morning ☀️ Woke up at ${time}, saved${was ? ` (was ${was})` : ''}` : `Good night 🌙 Bedtime ${time} saved`);
+  } else if (SHORTCUT === 'buy') {
+    if (!S.data.sheets.buy) return;
+    S.buyMonth = MONTHS[parseKey(t).getMonth()]; S.buyDraft = null;
+    switchTab('buy');
+    setTimeout(() => { const s = $('#qbSearch'); s?.scrollIntoView({ block: 'start', behavior: 'auto' }); s?.focus(); }, 120);
+  }
+}
+
 function buildSleep(date) {
   const inRange = date >= S.idx.first && date <= S.idx.last, isToday = date === todayKey();
   const get = d => S.data.sleep.days[d] || { wake: '', sleep: '' };
@@ -790,14 +826,7 @@ function buildSleep(date) {
     const input = h('input', { type: 'time', 'aria-label': `${label} time`, disabled: !inRange,
       onchange: e => { sendQuick('setSleep', { date, kind, time: e.target.value }); paint(); } });
     const btn = h('button', { class: 'btn sleep-btn', disabled: !(inRange && isToday), title: isToday ? '' : 'Buttons record the current time, so they work on today only. Use the time box to fix other days.',
-      onclick: () => {
-        const now = nowHM();
-        let target = date;   // after midnight but before the cutoff, bedtime belongs to the day that just ended
-        if (kind === 'sleep' && clockMins(now) < sleepCutoff() * 60 && addDays(date, -1) >= S.idx.first) target = addDays(date, -1);
-        sendQuick('setSleep', { date: target, kind, time: now });
-        if (target !== date) toast(`Saved as bedtime for ${fmt(target)}, since it is past midnight.`);
-        paint();
-      } }, icon(ico), label);
+      onclick: () => { stampSleep(kind, date); paint(); } }, icon(ico), label);
     const paintCol = () => { input.value = get(date)[kind]; };
     return { box: h('div', { class: 'sleep-col' }, btn, h('label', { class: 'sleep-time' }, h('span', null, doneLabel), input)), input, paintCol };
   };
@@ -1052,7 +1081,9 @@ async function saveAll() {
       for (const d of list) await api('saveDay', d);
     }
     if (!S.demo) applyLocal('saveDays', { days: list });
+    const fresh = S.pending.newProducts.slice();
     S.pending = freshPending();
+    if (fresh.length && typeof Cats !== 'undefined') Cats.soon(fresh);
     buildIndex();
     renderLog();
     toast(list.length > 1 ? `Saved ${list.length} days` : 'Saved');
@@ -1112,9 +1143,138 @@ function renderBuy() {
   if (!pendingIdx.length) rows.append(h('div', { class: 'empty-row' }, S.buyDraft.items.length ? 'Everything on this list is bought. Add more below.' : `Nothing planned for ${S.buyMonth} yet. Add a product below.`));
   $('#buyDirty').hidden = !S.buyDirty;
   $('#buyEditorWrap').dataset.open = String(!!S.buyEdit);
+  renderQuickBuy();
   renderToBuy();
   renderBought();
+  renderCatsCard();
   renderBuySummary();
+}
+
+/* ---------- Quick buy: log anything bought today, planned or not ---------- */
+function renderQuickBuy() {
+  const card = $('#quickBuyCard');
+  if (!card) return;
+  const t = todayKey(), isNow = monthOf(t) === monthKey(S.buyMonth);
+  card.hidden = !isNow || S.readOnly;
+  if (card.hidden) return fill(card);
+  const counts = S.idx.products?.sets || {};
+  const names = (typeof Cats !== 'undefined' ? Cats.allProducts() : (S.idx.products?.items || []));
+  // one price per product per month, so anything already bought this month (here or ticked on Today) opens its row instead
+  const boughtOn = new Map(names.map(n => [norm(n), boughtInMonth(n, S.buyMonth)]).filter(x => x[1]));
+  const grid = h('div', { class: 'qb-grid' });
+  let q = S.qbQuery || '';
+  const draw = () => {
+    let show = q ? names.filter(n => norm(n).includes(norm(q)))
+      : [...names].filter(n => !boughtOn.has(norm(n))).sort((a, b) => (counts[b]?.size || 0) - (counts[a]?.size || 0) || a.localeCompare(b)).slice(0, 6);
+    fill(grid, ...show.slice(0, 24).map(n => {
+      const on = boughtOn.get(norm(n)), cat = typeof Cats !== 'undefined' ? Cats.of(n) : '';
+      const tileEl = h('button', { class: 'qb-tile' + (on ? ' done' : ''), type: 'button', title: on ? `Bought ${fmt(on)}: tap to change the price or date` : `Bought ${n} today`,
+        style: cat ? `--cat:${Cats.colorOf(cat)}` : '', onclick: () => buyNow(n, tileEl) },
+        h('span', { class: 'qb-ico' }, icon(on ? 'check' : iconFor(n, 'products'))),
+        h('span', { class: 'qb-name' }, n, on ? h('small', null, `bought ${fmt(on, { day: 'numeric', month: 'short' })}`) : null));
+      return tileEl;
+    }));
+    if (q && !names.some(n => norm(n) === norm(q))) grid.append(h('button', { class: 'qb-tile qb-new', type: 'button', onclick: e => buyNow(q.trim(), e.currentTarget) },
+      h('span', { class: 'qb-ico' }, icon('plus')), h('span', { class: 'qb-name' }, `Add “${q.trim()}”`)));
+    if (!grid.children.length) grid.append(h('p', { class: 'sub' }, 'Type a product to add it.'));
+  };
+  const search = h('input', { class: 'search', type: 'search', placeholder: 'What did you buy today?', value: q, 'aria-label': 'Search or add a product', id: 'qbSearch',
+    oninput: e => { q = S.qbQuery = e.target.value; draw(); },
+    onkeydown: e => { if (e.key === 'Enter' && q.trim()) { e.preventDefault(); const hit = names.find(n => norm(n) === norm(q)); buyNow(hit || q.trim(), grid.firstElementChild); } } });
+  draw();
+  fill(card,
+    h('div', { class: 'qb-head' }, h('span', { class: 'bought-bar-ico' }, icon('bolt')), h('div', null, h('h2', null, 'Quick buy'), h('p', { class: 'sub' }, 'Bought something today? Tap it. Not on the list? Type it.'))),
+    search, grid);
+}
+
+/** opens a bought item's row (price, date, category) */
+function openBought(name, msg) {
+  S.boughtOpen = true; S.boughtEditing = norm(name); S.qbQuery = ''; renderBuy();
+  setTimeout(() => { const c = $('#boughtCard .bought-edit input[type=number]'); c?.focus(); c?.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' }); }, 60);
+  toast(msg || 'Already bought this month. To add a second purchase, raise the price to the total.');
+}
+
+/** marks a product bought today; adds it to this month's list first if it is not there, then asks for the price */
+async function buyNow(product, tileEl) {
+  if (S.readOnly) return toast('This is a read-only view.', true);
+  product = String(product || '').replace(/\s+/g, ' ').trim();
+  if (!product) return;
+  const date = todayKey(), month = MONTHS[parseKey(date).getMonth()];
+  if (S.buyMonth !== month) { S.buyMonth = month; S.buyDraft = null; }
+  ensureDraft();
+  if (tileEl) { tileEl.disabled = true; tileEl.classList.add('pressed'); burst(tileEl); }
+  if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* ignore */ }
+  let it = S.buyDraft.items.find(x => norm(x.product) === norm(product));
+  const added = !it;
+  if (added) { it = { product, cost: '' }; S.buyDraft.items.push(it); S.buyDirty = true; }
+  const already = boughtInMonth(product, month);
+  if (already) {   // bought earlier this month (maybe ticked on Today): put it on the list if needed and ask for the price
+    try {
+      if (S.buyDirty) await saveBuyDraft();
+      buildIndex();
+      if (typeof Cats !== 'undefined') Cats.soon([it.product]);
+      return openBought(it.product, added ? `${it.product} was ticked on ${fmt(already)}. Add the price paid.` : undefined);
+    } catch (err) { if (tileEl) { tileEl.disabled = false; tileEl.classList.remove('pressed'); } return toast(err.message, true); }
+  }
+  try {
+    if (S.buyDirty) await saveBuyDraft();
+    await api('markBought', { product: it.product, date, bought: true });
+    if (!S.demo) applyLocal('markBought', { product: it.product, date, bought: true });
+    buildIndex();
+    S.qbQuery = '';
+    renderBought.pop = true;
+    const noPrice = it.cost === '' || it.cost === null || it.cost === undefined;
+    if (noPrice) { S.boughtOpen = true; S.boughtEditing = norm(it.product); }
+    renderBuy();
+    if (noPrice) setTimeout(() => { const c = $('#boughtCard .bought-edit input[type=number]'); c?.focus(); c?.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' }); }, 80);
+    if (typeof Cats !== 'undefined') Cats.soon([it.product]);
+    toast(noPrice ? `${it.product} bought · add the price paid` : `${it.product} bought today`, false, { label: 'Undo', fn: () => undoBuyNow(it.product, date, added) });
+  } catch (err) {
+    if (tileEl) { tileEl.disabled = false; tileEl.classList.remove('pressed'); }
+    toast(err.message, true);
+  }
+}
+async function undoBuyNow(product, date, added) {
+  S.boughtEditing = null;
+  if (!added) return doMarkBought(product, date, false);
+  const month = MONTHS[parseKey(date).getMonth()];
+  try {
+    await api('markBought', { product, date, bought: false });
+    if (!S.demo) applyLocal('markBought', { product, date, bought: false });
+    const saved = S.data.sheets.buy.months[month] || [];
+    const payload = { month, items: saved.filter(x => norm(x.product) !== norm(product)).map(x => ({ product: x.product, cost: x.cost ?? '' })), budget: S.data.budgets?.[month] ?? '' };
+    await api('saveBuyList', payload);
+    if (!S.demo) applyLocal('saveBuyList', payload);
+    S.buyDraft = null; buildIndex(); renderBuy(); toast('Undone');
+  } catch (err) { toast(err.message, true); }
+}
+
+/* ---------- Categories: every product grouped, change any, let the AI sort the rest ---------- */
+function renderCatsCard() {
+  const card = $('#catsCard');
+  if (!card || typeof Cats === 'undefined') return;
+  const names = Cats.allProducts();
+  card.hidden = !names.length;
+  if (!names.length) return fill(card);
+  const open = !!S.catsOpen, unsorted = names.filter(n => !Cats.of(n));
+  const groups = {};
+  names.forEach(n => { const c = Cats.of(n) || 'Not sorted yet'; (groups[c] ||= []).push(n); });
+  const order = [...(unsorted.length ? ['Not sorted yet'] : []), ...Cats.list().filter(c => groups[c])];
+  const bar = h('button', { class: 'bought-bar', type: 'button', 'aria-expanded': String(open), onclick: () => { S.catsOpen = !S.catsOpen; renderCatsCard(); } },
+    h('span', { class: 'bought-bar-ico' }, icon('category')), h('span', { class: 'bought-bar-title' }, 'Categories'),
+    order.length - (unsorted.length ? 1 : 0) ? h('span', { class: 'pill' }, String(order.length - (unsorted.length ? 1 : 0))) : null, h('span', { class: 'spacer' }),
+    unsorted.length ? h('span', { class: 'pill warn' }, `${unsorted.length} not sorted`) : null, h('span', { class: 'bought-chev' }, icon('chevron-down')));
+  const sortBtn = unsorted.length && !S.readOnly ? h('button', { class: 'btn small primary', type: 'button', onclick: async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Sorting…';
+    const n = await Cats.ensure(unsorted, { force: true });
+    toast(n ? `Sorted ${plural(n, 'product')}` : 'Nothing to sort');
+  } }, icon('sparkles'), ` Sort ${plural(unsorted.length, 'product')} with AI`) : null;
+  const inner = h('div', { class: 'bought-inner' }, h('div', { class: 'cats-inner' },
+    h('div', { class: 'cats-top' }, h('p', { class: 'sub' }, 'New products get a category by themselves. Change any with its menu.'), sortBtn),
+    ...order.map(c => h('div', { class: 'cats-group' },
+      h('div', { class: 'cats-group-head' }, c === 'Not sorted yet' ? h('span', { class: 'cat-chip muted-chip' }, icon('help-circle'), ' Not sorted yet') : Cats.chip(c), h('span', { class: 'muted' }, String(groups[c].length))),
+      h('ul', { class: 'cats-list' }, groups[c].map(n => h('li', null, h('span', { class: 'cats-name' }, n), S.readOnly ? null : Cats.picker(n))))))));
+  fill(card, bar, h('div', { class: 'bought-wrap', 'data-open': String(open) }, inner));
 }
 
 /* ---------- To buy: read-only list, tap the circle to mark bought ---------- */
@@ -1259,7 +1419,8 @@ function renderBought() {
 function boughtRow(it) {
   return h('li', { class: 'bought-item' },
     h('span', { class: 'tb-ico done' }, icon(iconFor(it.product, 'products'))),
-    h('span', { class: 'bought-name' }, h('b', null, it.product), h('span', { class: 'muted' }, fmt(it.date, { weekday: 'short', day: 'numeric', month: 'short' }))),
+    h('span', { class: 'bought-name' }, h('b', null, it.product), h('span', { class: 'muted' }, fmt(it.date, { weekday: 'short', day: 'numeric', month: 'short' }),
+      typeof Cats !== 'undefined' && Cats.of(it.product) ? Cats.chip(Cats.of(it.product)) : null)),
     h('span', { class: 'tb-cost' }, it.cost === '' || it.cost === null ? '—' : rupee(Number(it.cost))),
     S.readOnly ? null : h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Edit ${it.product}`, onclick: () => {
       if (S.buyDirty) return toast('Save or close your list changes first.', true);
@@ -1274,6 +1435,8 @@ function boughtEditRow(it) {
   const nameI = h('input', { type: 'text', list: 'productNames', value: it.product, maxlength: '80', 'aria-label': 'Name' });
   const costI = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', value: it.cost ?? '', placeholder: '₹', 'aria-label': 'Price paid' });
   const dateI = h('input', { type: 'date', value: it.date, min: clampDate(`${ym}-01`), max: clampDate(last), 'aria-label': 'Date bought' });
+  let pickedCat = null;
+  const catI = typeof Cats !== 'undefined' ? Cats.picker(it.product, v => { pickedCat = v; }) : null;
   const save = h('button', { class: 'btn small primary', type: 'button' }, icon('device-floppy'), ' Save');
   save.onclick = async () => {
     const product = nameI.value.replace(/\s+/g, ' ').trim(), date = dateI.value, cost = costI.value === '' ? '' : Number(costI.value);
@@ -1282,11 +1445,17 @@ function boughtEditRow(it) {
     if (cost !== '' && !(cost >= 0)) return toast('Enter a valid price.', true);
     if (norm(product) !== norm(it.product) && buyState().items.some(x => norm(x.product) === norm(product))) return toast(`${product} is already on this month's list.`, true);
     save.disabled = true; save.textContent = 'Saving…';
-    try { await editBought(it, { product, date, cost }); S.boughtEditing = null; renderBuy(); toast('Saved'); }
+    try {
+      await editBought(it, { product, date, cost });
+      if (catI && (pickedCat || (norm(product) !== norm(it.product) && Cats.of(it.product))))
+        Cats.set(product, pickedCat || Cats.of(it.product));
+      S.boughtEditing = null; renderBuy(); toast('Saved');
+    }
     catch (err) { toast(err.message, true); save.disabled = false; save.textContent = 'Save'; }
   };
   return h('li', { class: 'bought-edit' },
     h('label', null, 'Name', nameI), h('label', null, 'Price paid ₹', costI), h('label', null, 'Bought on', dateI),
+    catI ? h('label', null, 'Category', catI) : null,
     h('div', { class: 'row-actions bought-edit-actions' },
       h('button', { class: 'icon-btn danger-text', type: 'button', title: 'Delete', 'aria-label': `Delete ${it.product}`, onclick: () => removeBought(it, true) }, icon('trash')),
       h('button', { class: 'btn small ghost', type: 'button', title: 'Move back to To buy', onclick: () => removeBought(it, false) }, icon('arrow-back-up'), ' Not bought'),
@@ -1393,6 +1562,7 @@ async function saveBuyDraft() {
   if (!S.demo) applyLocal('saveBuyList', payload);
   S.buyDraft = null; S.buyDirty = false;
   ensureDraft();
+  if (typeof Cats !== 'undefined') Cats.soon(items.map(i => i.product));   // new names get a category
 }
 async function saveBuy() {
   if (S.readOnly) return toast('This is a read-only view.', true);
@@ -2408,6 +2578,8 @@ function viewSpending(win, body) {
     options: { scales: { y: { beginAtZero: true, ticks: { callback: v => '₹' + Number(v).toLocaleString('en-IN') } }, x: { grid: { display: false } } }, plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${rupee(c.raw)}` } } } }
   });
 
+  if (typeof Cats !== 'undefined') body.append(categorySpendCard());
+
   // restock table
   const order = { overdue: 0, soon: 1, ok: 2, once: 3, never: 4 };
   const label = { overdue: ['bad', 'Overdue'], soon: ['warn', 'Due soon'], ok: ['good', 'Stocked'], once: ['', 'Bought once'], never: ['', 'Not bought yet'] };
@@ -2422,6 +2594,63 @@ function viewSpending(win, body) {
         h('td', null, r.last ? fmt(r.last) : '—'),
         h('td', null, r.next ? fmt(r.next) : '—'),
         h('td', null, h('span', { class: 'tag ' + label[r.status][0] }, label[r.status][1])))))))));
+}
+
+/** Insights: what the Buy list cost each month, by category; this month against the usual; top items */
+function categorySpendCard() {
+  const SBM = Cats.spendByMonth();
+  const withSpend = MONTHS.filter(m => SBM[m].total > 0);
+  const card = h('div', { class: 'card', style: 'margin-top:16px' }, h('h2', null, 'Spending by category'),
+    h('p', { class: 'sub' }, 'Price paid for Buy list items you marked bought, by category.'));
+  if (!withSpend.length) { card.append(h('p', { class: 'muted', style: 'margin-top:10px' }, 'Mark items bought with a price in the Buy list to see this.')); return card; }
+  const cats = [...new Set(withSpend.flatMap(m => Object.keys(SBM[m].cats)))]
+    .sort((a, b) => withSpend.reduce((t, m) => t + (SBM[m].cats[b] || 0), 0) - withSpend.reduce((t, m) => t + (SBM[m].cats[a] || 0), 0));
+  const col = c => c === 'Not sorted' ? css('--ink-3') : Cats.colorOf(c);
+  const first = MONTHS.indexOf(withSpend[0]), last = MONTHS.indexOf(withSpend[withSpend.length - 1]);
+  const shown = MONTHS.slice(first, last + 1);
+  const cv = h('canvas');
+  // this month (or the latest with spending) against the average of the months before it
+  const tm = MONTHS[parseKey(clampDate(todayKey())).getMonth()];
+  const cur = SBM[tm].total > 0 ? tm : withSpend[withSpend.length - 1];
+  const before = withSpend.filter(m => MONTHS.indexOf(m) < MONTHS.indexOf(cur));
+  const usual = c => before.length ? before.reduce((t, m) => t + (SBM[m].cats[c] || 0), 0) / before.length : null;
+  const curCats = cats.filter(c => SBM[cur].cats[c] || usual(c));
+  const maxV = Math.max(1, ...curCats.map(c => Math.max(SBM[cur].cats[c] || 0, usual(c) || 0)));
+  const rows = curCats.map((c, i) => {
+    const v = SBM[cur].cats[c] || 0, u = usual(c);
+    let note = '';
+    if (u) { const d = (v - u) / u; note = !v ? `none yet · usually ${rupee(Math.round(u))}` : Math.abs(d) < .1 ? 'about usual' : `${Math.round(Math.abs(d) * 100)}% ${d > 0 ? 'above' : 'below'} usual (${rupee(Math.round(u))})`; }
+    else if (before.length) note = 'new this month';
+    return h('div', { class: 'catx-row', style: `--cat:${col(c)}` },
+      c === 'Not sorted' ? h('span', { class: 'cat-chip muted-chip' }, c) : Cats.chip(c),
+      h('span', { class: 'catx-track' }, h('i', { style: `--w:${(v / maxV * 100).toFixed(1)}%; animation-delay:${i * 50}ms` })),
+      h('span', null, h('b', null, rupee(Math.round(v))), note ? h('span', { class: 'muted' }, ' · ' + note) : null));
+  });
+  // insights: biggest category of the year, the most bought item per category
+  const year = {}; withSpend.forEach(m => Object.entries(SBM[m].cats).forEach(([c, v]) => { year[c] = (year[c] || 0) + v; }));
+  const yearTotal = Object.values(year).reduce((a, b) => a + b, 0);
+  const tops = {};
+  withSpend.forEach(m => SBM[m].items.forEach(it => { const k = it.category + '|' + norm(it.product); (tops[k] ||= { ...it, n: 0, sum: 0 }); tops[k].n++; tops[k].sum += it.cost; }));
+  const ins = [];
+  const big = Object.entries(year).sort((a, b) => b[1] - a[1]);
+  if (big.length) ins.push(['🏷️', `Biggest category this year: ${big[0][0]}, ${rupee(Math.round(big[0][1]))} (${pct(big[0][1] / yearTotal)} of Buy list spending).`]);
+  cats.filter(c => c !== 'Not sorted').slice(0, 4).forEach(c => {
+    const t = Object.values(tops).filter(x => x.category === c).sort((a, b) => b.sum - a.sum)[0];
+    if (t) ins.push(['🛒', `${c}: most spent on ${t.product}, ${rupee(Math.round(t.sum))} over ${plural(t.n, 'month')}.`]);
+  });
+  if (year['Not sorted']) ins.push(['❔', `${rupee(Math.round(year['Not sorted']))} is on products without a category. Sort them in Buy list → Categories.`]);
+  card.append(
+    h('div', { class: 'chart-box', style: 'margin-top:10px' }, cv),
+    h('h3', { style: 'margin:18px 0 0' }, `${cur} ${S.idx.year}${before.length ? ' against your usual' : ''}`),
+    h('div', { class: 'catx-rows' }, rows),
+    h('div', { style: 'margin-top:14px' }, insightList(ins)));
+  setTimeout(() => chart(cv, {
+    type: 'bar',
+    data: { labels: shown.map(m => m.slice(0, 3)), datasets: cats.map(c => ({ label: c, data: shown.map(m => SBM[m].cats[c] || 0), backgroundColor: col(c), borderRadius: 3, maxBarThickness: 34, stack: 's' })) },
+    options: { scales: { y: { stacked: true, beginAtZero: true, ticks: { callback: v => '₹' + Number(v).toLocaleString('en-IN') } }, x: { stacked: true, grid: { display: false } } },
+      plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${rupee(c.raw)}`, footer: items => `Total ${rupee(items.reduce((t, i) => t + i.raw, 0))}` } } } }
+  }), 0);
+  return card;
 }
 
 /* =========================================================
@@ -2548,7 +2777,7 @@ async function onAuthChange(profile, msg) {
   }
   fillUserSelect();
   await refreshYears();
-  if (S.year) { await loadSheet(); switchTab(firstTab('log')); } else { clearSheet(); switchTab('upload'); }
+  if (S.year) { await loadSheet(); switchTab(firstTab('log')); runShortcut(); } else { clearSheet(); switchTab('upload'); }
   setLoader(false);
   // admin messages come first; the upload notice follows once they are dismissed (so the pop ups never overlap).
   // The wait is capped so a slow connection never holds the upload notice back.
@@ -3594,7 +3823,12 @@ function summaryOf(metric, win) {
   if (metric === 'spending') {
     const SP = analyzeSpending(), yms = new Set(rangeDays(a, b).map(monthOf));
     const months = SP.months.filter(m => yms.has(monthKey(m.m)));
-    return { months: months.map(m => ({ month: m.m, planned_inr: m.planned, bought_inr: m.boughtVal, items_bought: m.boughtCount, budget_inr: m.budget })),
+    const SBM = typeof Cats !== 'undefined' ? Cats.spendByMonth() : null;
+    const byCat = {};
+    if (SBM) months.forEach(m => Object.entries(SBM[m.m].cats).forEach(([c, v]) => { byCat[c] = (byCat[c] || 0) + v; }));
+    return { months: months.map(m => ({ month: m.m, planned_inr: m.planned, bought_inr: m.boughtVal, items_bought: m.boughtCount, budget_inr: m.budget,
+        ...(SBM ? { bought_by_category_inr: SBM[m.m].cats, items: SBM[m.m].items.map(i => `${i.product} (${i.category}) ${i.cost}`) } : {}) })),
+      bought_by_category_inr: byCat,
       overdue_restock: SP.restock.filter(r => r.status === 'overdue').slice(0, 5).map(r => r.name) };
   }
   if (metric === 'food') {

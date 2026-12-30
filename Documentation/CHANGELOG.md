@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-30
+- **Added** Buy list **Quick buy**: log anything bought today right on the Buy list page. Tap a product or type a new one; it goes on this month's list, is marked bought today and asks for the price. Products already bought this month (also ones ticked on Today) open their row to add or change the price. Undo takes a new item off the list again.
+- **Added** **Product categories** (`cats.js`): Toiletries, Skincare, Haircare, Groceries, Cleaning, Health, Clothing, Home, Gifts, Other, plus your own. New products get one by themselves (AI guess, with a word list when the AI is busy); **Buy list → Categories** groups every product, changes any, and **Sort with AI** does the rest in one go. The category shows on bought items and can be changed in their ✏️ row. Saved in a new **Product Categories** sheet; a new year's file starts with last year's categories.
+- **Added** Insights → Spending & restock: **Spending by category** (stacked bars per month, this month against your usual, top items per category). Money shows Buy list spends under their category; the Assistant can answer spending questions by category.
+- **Added** App shortcuts: long-press the installed app's icon for **Woke up**, **Going to sleep** (saves the current time) and **Bought something** (opens Quick buy). Each can be dragged to the home screen as its own icon.
+- **Paste the new `Code.gs` and deploy a New version** (categories). Previous version on the branch `backup-before-categories`.
+
 ## 2026-11-27
 - **Added** Admin **reminders several times a day**: in Send a notification pick *Several times a day*; preset 10 AM · 2 PM · 6 PM · 10 PM (editable, remembered), one Send schedules them all. Times already past today are skipped.
 - **Added** Admin **Schedule & status** card: pick a day to see each message, its times, which have gone out, and who opened it and when. Edit the text and times that have not gone out yet, or cancel them (all, or one time).

@@ -19,6 +19,7 @@ Browser (GitHub Pages)
 | `index.html`, `style.css`, `app.js` | The website. |
 | `account.js` | Firebase sign-in, registration, change password, Firestore reads. |
 | `astro.js` | Astrology for linked couples: rasi charts and the daily reading, calculated in the browser. |
+| `cats.js` | Product categories for the Buy list: AI / word-list guesses, picker, spending by category. |
 | `money.js` | Money: balance from a starting day, income, spending, savings, monthly bills and SIPs, balance checks. |
 | `food.js` | Food log: calories, protein, carbs and fat per meal, AI estimates and the daily target. |
 | `pwa.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Web app: install to the home screen, quick start, offline page, update prompt. |
@@ -161,6 +162,10 @@ The script must be owned by an account that is an owner of the Firebase project 
    - Pick the meal, type what you ate (e.g. *2 idli with sambar, filter coffee*) and tap **Estimate calories**. Groq (the assistant's key) estimates calories, protein, carbs and fat, guided by a built-in list of about 120 common Indian foods. Every number can be corrected before and after saving. **Enter myself** adds an empty row; **Recent** re-adds something you logged before.
    - The daily target uses your latest weight, height (Settings), age and gender with the Mifflin-St Jeor formula and your activity level, then -500 kcal to lose (never below 1200 kcal for women / 1500 for men) or +300 to gain. Protein is 1.2-1.6 g per kg, fat 25% of calories, carbs the rest. Set your date of birth, activity and goal on the Food page; a fixed target overrides the calculation.
    - Saved in the year file: `Food Log` (one row per food) and `Body Settings` (date of birth, activity, goal, target). Estimates count towards the assistant's daily limit.
+5b. **Buy list extras:**
+   - **Quick buy** (top of the Buy list page): tap or type what you bought today; it is added to this month's list, marked bought and asks for the price.
+   - **Categories**: every product has one (Skincare, Groceries, Cleaning…). New products are sorted by the AI; change any in Buy list → Categories or in a bought item's ✏️ row. Insights → Spending & restock shows spending by category.
+   - **Shortcuts**: long-press the installed app icon for *Woke up*, *Going to sleep* and *Bought something*; drag one to the home screen for a one-tap icon. Android may take up to a day to show new shortcuts; reinstalling shows them at once.
 6a. **Money:**
    - First time: enter your balance today (bank + cash). Tracking starts from that day; nothing earlier is needed.
    - **Add income** when salary (or anything else) arrives; the amount can change every month. **Add spend** / **Add saving** for everything else. Buy list items you tick as bought count as spending automatically; 🐷 on one counts it as savings.

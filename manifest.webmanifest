@@ -10,13 +10,74 @@
   "background_color": "#EEF3F1",
   "theme_color": "#0F6E56",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Today", "url": "./?tab=log", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Buy list", "url": "./?tab=buy", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Astrology", "url": "./?tab=astro", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    {
+      "name": "Woke up",
+      "short_name": "Woke up",
+      "description": "Save the time you woke up",
+      "url": "./?do=wake",
+      "icons": [
+        {
+          "src": "icons/sc-wake.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Going to sleep",
+      "short_name": "Sleep",
+      "description": "Save your bedtime",
+      "url": "./?do=sleep",
+      "icons": [
+        {
+          "src": "icons/sc-sleep.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Bought something",
+      "short_name": "Bought…",
+      "description": "Log a purchase in Quick buy",
+      "url": "./?do=buy",
+      "icons": [
+        {
+          "src": "icons/sc-buy.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Today",
+      "url": "./?tab=log",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

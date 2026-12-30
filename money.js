@@ -38,6 +38,8 @@ const Money = (() => {
     sendQuick('saveMoney', { ...st, note: startNote(names) });
     toast(on ? `${product} is already in your starting balance` : `${product} now counts as spent`); render();
   }
+  /** a Buy list purchase is shown under its product category (Skincare, Cleaning…), or "Buy list" when it has none */
+  const buyCat = name => (typeof Cats !== 'undefined' && Cats.of(name)) || 'Buy list';
   const isSavingItem = name => data().savingsItems.some(x => norm(x) === norm(name));
   /** ₹ with paise only when there are any: ₹1,500 / ₹62.84 */
   const rs = n => { const v = Math.round(Math.abs(Number(n)) * 100) / 100; return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
@@ -65,7 +67,7 @@ const Money = (() => {
         if (bd === st.date && beforeStart().some(x => norm(x) === norm(it.product))) continue;   // already in the starting balance
         if (!(Number(it.cost) > 0)) { out.push({ src: 'buy', id: 'nop:' + mName + ':' + it.product, date: bd, kind: 'noprice', label: it.product, amount: 0, month: mName }); continue; }
         const sav = isSavingItem(it.product);
-        out.push({ src: 'buy', id: 'buy:' + mName + ':' + it.product, date: bd, kind: sav ? 'saving' : 'spend', category: sav ? 'Savings (Buy list)' : 'Buy list', label: it.product, amount: Number(it.cost), product: it.product });
+        out.push({ src: 'buy', id: 'buy:' + mName + ':' + it.product, date: bd, kind: sav ? 'saving' : 'spend', category: sav ? 'Savings (Buy list)' : buyCat(it.product), label: it.product, amount: Number(it.cost), product: it.product });
       }
     }
     // monthly bills and SIPs
@@ -120,7 +122,7 @@ const Money = (() => {
   }
 
   /* ---------- pieces ---------- */
-  const catIcon = (c, kind) => ICON[c] || (kind === 'income' ? 'arrow-down-left' : kind === 'saving' ? 'pig-money' : c === 'Buy list' ? 'shopping-cart' : c === 'Untracked' ? 'help-circle' : 'receipt');
+  const catIcon = (c, kind) => ICON[c] || (typeof Cats !== 'undefined' && Cats.list().includes(c) ? Cats.iconOf(c) : null) || (kind === 'income' ? 'arrow-down-left' : kind === 'saving' ? 'pig-money' : c === 'Buy list' ? 'shopping-cart' : c === 'Untracked' ? 'help-circle' : 'receipt');
 
   function setupCard() {
     const amt = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: 'e.g. 15000', class: 'mn-big-input', 'aria-label': 'Balance today' });
@@ -303,7 +305,7 @@ const Money = (() => {
     const sign = e.kind === 'income' || (e.kind === 'adjust' && e.amount > 0) ? '+' : e.kind === 'saving' ? '' : '−';
     const cls = e.kind === 'adjust' ? (e.amount > 0 ? 'income' : 'spend') : e.kind;
     const ro = S.readOnly;
-    const sub = e.src === 'buy' ? 'Buy list' : e.src === 'bill' ? (e.realKind === 'saving' || e.kind === 'saving' ? 'Monthly saving' : 'Monthly bill') : e.kind === 'adjust' ? 'Balance check' : e.category;
+    const sub = e.src === 'buy' ? (e.category && e.category !== 'Buy list' && e.kind !== 'saving' ? `Buy list · ${e.category}` : 'Buy list') : e.src === 'bill' ? (e.realKind === 'saving' || e.kind === 'saving' ? 'Monthly saving' : 'Monthly bill') : e.kind === 'adjust' ? 'Balance check' : e.category;
     let action = null;
     if (!ro && e.src === 'entry' && e.entry.type !== 'Start') action = h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Edit ${e.label}`, onclick: () => {
       M.form = { id: e.id, type: e.entry.type === 'Adjust' ? 'Spend' : e.entry.type, amount: Math.abs(e.amount), category: e.category, date: e.date, note: e.entry.note, bill: e.entry.bill, label: e.label };

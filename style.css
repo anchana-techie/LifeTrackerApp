@@ -1111,3 +1111,51 @@ html.standalone body { -webkit-tap-highlight-color: transparent; }
 .remind-editor { display: grid; gap: 8px; }
 .remind-editor textarea { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .remind-block, .notify-time { animation: none; } }
+
+/* ---------- Quick buy ---------- */
+.quickbuy-card { display: grid; gap: 12px; margin-bottom: 16px; }
+.qb-head { display: flex; gap: 12px; align-items: center; }
+.qb-head h2 { margin: 0; }
+.qb-head .sub { margin: 2px 0 0; }
+.quickbuy-card .search { width: 100%; }
+.qb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.qb-tile { --cat: var(--accent); display: flex; gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; font-size: .88rem; cursor: pointer; min-height: 48px;
+  transition: transform .15s, border-color .2s, background .2s; animation: tbIn .3s cubic-bezier(.2, .8, .2, 1) both; }
+.qb-tile:hover { border-color: var(--cat); }
+.qb-tile:active, .qb-tile.pressed { transform: scale(.95); }
+.qb-tile.done { opacity: .7; }
+.qb-name small { display: block; font-weight: 500; font-size: .74rem; color: var(--ink-3); }
+.qb-ico { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--cat) 16%, var(--surface)); color: var(--cat); }
+.qb-tile.done .qb-ico { background: var(--accent-soft); color: var(--accent-strong); }
+.qb-name { overflow-wrap: anywhere; line-height: 1.25; }
+.qb-new { border-style: dashed; }
+
+/* ---------- categories ---------- */
+.cat-chip { --cat: var(--ink-3); display: inline-flex; align-items: center; gap: 2px; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+  background: color-mix(in srgb, var(--cat) 15%, var(--surface)); color: color-mix(in srgb, var(--cat) 80%, var(--ink)); white-space: nowrap; }
+.bought-name .muted .cat-chip { margin-left: 6px; }
+.muted-chip { background: var(--surface-2); color: var(--ink-3); }
+.cat-select { font: inherit; font-size: .85rem; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); max-width: 150px; }
+.cats-card { margin-top: 16px; }
+.cats-inner { display: grid; gap: 14px; padding: 4px 4px 8px; }
+@media (max-width: 420px) { .qb-grid { grid-template-columns: 1fr 1fr; } }
+.cats-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cats-top .sub { margin: 0; }
+.cats-group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cats-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; }
+.cats-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.cats-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bought-edit .cat-select { max-width: none; width: 100%; }
+
+/* ---------- Insights: by category ---------- */
+.catx-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.catx-rows { display: grid; gap: 8px; margin-top: 10px; }
+.catx-row { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "chip amt" "bar bar"; gap: 6px 10px; align-items: center; font-size: .9rem; }
+.catx-row > .cat-chip { grid-area: chip; justify-self: start; }
+.catx-row > .catx-track { grid-area: bar; }
+.catx-row > span:last-child { grid-area: amt; justify-self: end; text-align: right; }
+.catx-track { height: 10px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.catx-track i { display: block; height: 100%; width: var(--w); background: var(--cat); border-radius: 99px; transform-origin: left; animation: mnGrow .7s cubic-bezier(.2, .8, .2, 1) both; }
+.catx-row .muted { font-size: .8rem; }
+@media (prefers-reduced-motion: reduce) { .qb-tile, .catx-track i { animation: none; } }

@@ -124,6 +124,37 @@ const Money = (() => {
   /* ---------- pieces ---------- */
   const catIcon = (c, kind) => ICON[c] || (typeof Cats !== 'undefined' && Cats.list().includes(c) ? Cats.iconOf(c) : null) || (kind === 'income' ? 'arrow-down-left' : kind === 'saving' ? 'pig-money' : c === 'Buy list' ? 'shopping-cart' : c === 'Untracked' ? 'help-circle' : 'receipt');
 
+  /** A new year: works out last year's closing balance from last year's file and starts this year with it,
+   *  copying the monthly bills and SIPs still running and the "counts as savings" list. */
+  async function carryFromLastYear(btn) {
+    const prevYear = Number(S.year) - 1;
+    btn.disabled = true; btn.textContent = `Reading ${prevYear}…`;
+    const keep = { data: S.data, idx: S.idx };
+    try {
+      const prev = await api('read', { year: prevYear });
+      prev.money ||= { entries: [], bills: [], savingsItems: [] };
+      prev.categories ||= { items: {}, defaults: [] };
+      if (!prev.money.entries.some(e => e.type === 'Start')) throw new Error(`Money was not tracked in ${prevYear}.`);
+      S.data = prev; buildIndex();
+      const end = `${prevYear}-12-31`, bal = Math.round(balance(end) * 100) / 100;
+      const from = `${S.year}-01`;
+      const bills = prev.money.bills.filter(b => !b.until || b.until >= from);
+      const saving = prev.money.savingsItems.slice();
+      S.data = keep.data; S.idx = keep.idx;
+      const day = S.idx.first;
+      sendQuick('saveMoney', { id: rid(), date: day, type: 'Start', category: '', note: startNote([]).replace('Starting balance', `Carried from ${prevYear}`), amount: bal || 0.01 });
+      for (const b of bills) sendQuick('saveBill', { id: rid(), name: b.name, amount: b.variable ? '' : b.amount, day: b.day, category: b.category, kind: b.kind, variable: b.variable, from, until: '' });
+      if (saving.length) sendQuick('setSavingsItems', { items: saving });
+      M.month = ymOf(clampDate(todayKey()));
+      toast(`Carried ${money(bal)} from ${prevYear}${bills.length ? ` and ${plural(bills.length, 'monthly bill')}` : ''}`);
+      render();
+    } catch (err) {
+      S.data = keep.data; S.idx = keep.idx;
+      btn.disabled = false; btn.textContent = `Continue from ${prevYear}`;
+      toast(err.message, true);
+    }
+  }
+
   function setupCard() {
     const amt = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: 'e.g. 15000', class: 'mn-big-input', 'aria-label': 'Balance today' });
     const date = h('input', { type: 'date', value: clampDate(todayKey()), min: S.idx.first, max: S.idx.last, 'aria-label': 'Starting date' });
@@ -145,6 +176,10 @@ const Money = (() => {
         h('li', null, h('b', null, 'Add income'), ' when it arrives: salary can be different every month.'),
         h('li', null, h('b', null, 'Spending'), ' from the Buy list counts automatically; add other spends in a tap.'),
         h('li', null, h('b', null, 'Check balance'), ' now and then: any gap is saved as untracked, so it stays right.')),
+      (S.years || []).some(y => Number(y.year) === Number(S.year) - 1) && !S.demo ? h('div', { class: 'mn-carry' },
+        h('p', null, h('b', null, `Tracked money in ${Number(S.year) - 1}?`), ' Carry on with the same balance, bills and SIPs.'),
+        h('button', { class: 'btn primary', type: 'button', onclick: e => carryFromLastYear(e.currentTarget) }, icon('arrow-forward-up'), ` Continue from ${Number(S.year) - 1}`),
+        h('p', { class: 'sub' }, 'Or start fresh below.')) : null,
       h('label', null, 'Balance today (₹)', amt),
       h('label', null, 'Starting from', date),
       h('div', { class: 'row-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'btn primary', type: 'submit' }, icon('player-play'), ' Start tracking')));

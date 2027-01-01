@@ -107,6 +107,23 @@ service cloud.firestore {
       allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
     }
 
+    // reminders = a person's own medicine reminders. Only that person reads, writes or deletes them (the admin
+    // cannot see them); the Apps Script (owner access) pushes them to the phone when due and marks them pushed.
+    match /reminders/{id} {
+      allow get, list: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid && request.resource.data.email == myEmail()
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'title', 'text', 'med', 'deliverAt', 'group', 'createdAt'])
+        && request.resource.data.title is string && request.resource.data.title.size() <= 60
+        && request.resource.data.text is string && request.resource.data.text.size() <= 200
+        && request.resource.data.med is string && request.resource.data.med.size() <= 60
+        && request.resource.data.deliverAt is timestamp
+        && (!('group' in request.resource.data) || (request.resource.data.group is string && request.resource.data.group.size() <= 40));
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt', 'takenAt']);
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // messages = a notification the admin sends to people. Addressed by lower-cased email so it also
     // reaches someone who was invited but has not registered yet. The admin creates, edits and cancels them
     // and sees whether each was opened; the person it is addressed to reads it and marks it seen (seenAt),

@@ -19,6 +19,7 @@ Browser (GitHub Pages)
 | `index.html`, `style.css`, `app.js` | The website. |
 | `account.js` | Firebase sign-in, registration, change password, Firestore reads. |
 | `astro.js` | Astrology for linked couples: rasi charts and the daily reading, calculated in the browser. |
+| `health.js` | Health log on Today (symptoms, temperature, medicines, note), medicine reminders, Insights → Health. |
 | `cats.js` | Product categories for the Buy list: AI / word-list guesses, picker, spending by category. |
 | `money.js` | Money: balance from a starting day, income, spending, savings, monthly bills and SIPs, balance checks. |
 | `food.js` | Food log: calories, protein, carbs and fat per meal, AI estimates and the daily target. |

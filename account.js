@@ -146,6 +146,35 @@ const Account = (() => {
           e => { console.warn('Could not read messages (are the Firestore rules published?)', e.code || e); onData([]); });
       } catch (e) { onData([]); return () => {}; }
     },
+    /* ----- medicine reminders (only the person themselves) ----- */
+    /** times: Dates. Returns the new ids. */
+    async addReminders(uid, email, med, times, group) {
+      try {
+        const batch = db.batch(), ids = [];
+        times.forEach(when => {
+          const ref = db.collection('reminders').doc(); ids.push(ref.id);
+          batch.set(ref, { uid, email: lower(email), title: '💊 Time for ' + med.slice(0, 40), text: `Take ${med} now. Tap to log it.`.slice(0, 200), med: med.slice(0, 60),
+            deliverAt: firebase.firestore.Timestamp.fromDate(when), group, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+        });
+        await batch.commit();
+        return ids;
+      } catch (e) { fail(e); }
+    },
+    watchReminders(uid, onData) {
+      try {
+        return db.collection('reminders').where('uid', '==', uid).onSnapshot(
+          snap => onData(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+          e => { console.warn('Could not read reminders (are the Firestore rules published?)', e.code || e); onData([]); });
+      } catch (e) { onData([]); return () => {}; }
+    },
+    async markReminder(id, taken) {
+      try { await db.doc('reminders/' + id).update({ seenAt: firebase.firestore.FieldValue.serverTimestamp(), ...(taken ? { takenAt: firebase.firestore.FieldValue.serverTimestamp() } : {}) }); }
+      catch (e) { /* shown again next time */ }
+    },
+    async cancelReminders(ids) {
+      try { const batch = db.batch(); ids.forEach(id => batch.delete(db.doc('reminders/' + id))); await batch.commit(); } catch (e) { fail(e); }
+    },
+
     /** Marks a message seen (the admin sees it as opened). Falls back to deleting it if the rules are older. */
     async deleteMessage(id) {
       try { await db.doc('messages/' + id).update({ seenAt: firebase.firestore.FieldValue.serverTimestamp() }); }

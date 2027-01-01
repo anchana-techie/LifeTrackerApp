@@ -1164,3 +1164,43 @@ html.standalone body { -webkit-tap-highlight-color: transparent; }
 .bought-today { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .bought-today-item { display: inline-flex; align-items: center; gap: 2px; padding: 6px 12px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; font-size: .88rem; }
 .bought-today-item b { color: var(--ink); font-weight: 700; margin-left: 6px; }
+.qb-checkout { display: grid; gap: 12px; padding: 14px; border-radius: 14px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); animation: tbIn .3s cubic-bezier(.2, .8, .2, 1) both; }
+.qb-checkout-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.qb-checkout-head b { display: block; font-size: 1.05rem; overflow-wrap: anywhere; }
+.qb-checkout-head .muted { font-size: .82rem; }
+.qb-checkout-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.qb-checkout-row label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; color: var(--ink-2); min-width: 0; }
+.qb-checkout-row .cat-select { max-width: none; width: 100%; padding: 10px; }
+.qb-price { font-size: 1.3rem !important; font-weight: 700; }
+.qb-skip { font-size: .8rem; }
+@media (max-width: 420px) { .qb-checkout-row { grid-template-columns: 1fr; } }
+.mn-carry { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--accent-soft); }
+.mn-carry p { margin: 0; }
+
+/* ---------- Health (Today) ---------- */
+.health-slot { margin: 4px 0 18px; }
+.health-open { border-style: dashed; }
+.health-card .section-head .count { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.health-body { display: grid; gap: 14px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); border-left: 4px solid var(--bad); }
+.health-block h3 { margin: 0 0 8px; font-size: .9rem; color: var(--ink-2); }
+.health-chips { flex-wrap: wrap; }
+.health-chips .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--bad) 18%, var(--surface)); color: var(--bad); border-color: var(--bad); }
+.health-sev button.sev-mild[aria-pressed="true"] { background: color-mix(in srgb, var(--warn) 30%, var(--surface)); }
+.health-sev button.sev-moderate[aria-pressed="true"] { background: color-mix(in srgb, var(--orange) 35%, var(--surface)); }
+.health-sev button.sev-bad[aria-pressed="true"] { background: color-mix(in srgb, var(--bad) 35%, var(--surface)); }
+.health-add { display: grid; grid-template-columns: minmax(0, 1fr) 118px auto; gap: 8px; align-items: center; }
+.health-add input { min-width: 0; width: 100%; }
+.health-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
+.health-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--line); }
+.health-list .fever { color: var(--bad); }
+.health-body textarea { width: 100%; }
+.health-remind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--accent-soft); font-size: .9rem; }
+.health-remind select { font: inherit; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.health-upcoming { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: .84rem; }
+.health-rem { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 10px; border-radius: 99px; background: var(--surface-2); }
+.health-rem .x { border: 0; background: none; color: var(--ink-3); cursor: pointer; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 99px; }
+.health-privacy { margin: 0; font-size: .8rem; }
+.health-history { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.health-history li { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border-left: 3px solid var(--bad); }
+.hh-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (max-width: 480px) { .health-add { grid-template-columns: 1fr 1fr; } .health-add .btn { grid-column: 1 / -1; } }

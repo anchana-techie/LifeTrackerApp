@@ -1,6 +1,11 @@
 # Changelog
 
 ## 2027-01-01
+- **Added** **Health log** (`health.js`): *Feeling unwell?* on Today opens a Health card for the day: symptoms (chips, plus your own), how bad (mild / moderate / bad), temperature readings in °F with times (100.4 °F and above counts as fever), medicines with times, and a note. Saved only in your own year file (**Health Log** sheet); the admin sees none of it. **Insights → Health**: sick days, spells, highest temperature, most common symptoms, sick days by month and an illness history. The Assistant can answer health questions (it does not diagnose or suggest medicines).
+- **Added** Medicine reminders: after adding a medicine, *Remind me* every 4–24 hours for the next doses. The phone gets a notification when each is due; in the app a pop-up asks **Taken** (logs the dose) or **Skip**. Stored in a new owner-only Firestore collection `reminders`.
+- **Changed** Quick buy: tapping a product (or *Add*) opens a small checkout with **Price paid** (with the planned or last price one tap away) and the category; **Bought today** saves both, so Money counts it straight away. Leave the price empty to add it later.
+- **Added** Money: in a new year with no start yet, **Continue from 2026** works out last year's closing balance and starts this year with it, copying the monthly bills and SIPs still running and the "counts as savings" list.
+- **Publish the new `firestore.rules`** (reminders) and **paste the new `Code.gs` + deploy a New version** (health log, reminder notifications). Previous version on the branch `backup-before-health`.
 - **Fixed** Food: **Set up my target** opens the form right where the summary was (it used to open at the top of the page, out of sight). The form also asks for height and today's weight when they are missing.
 - **Added** A new year's file takes height, water goal, date of birth, activity and goal from last year's file, and uses last year's latest weight until a new one is logged, so the calorie target works from 1 January. **Paste the new `Code.gs` and deploy a New version.** Previous version on the branch `backup-before-food-setup`.
 

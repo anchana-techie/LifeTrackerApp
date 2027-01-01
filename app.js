@@ -220,6 +220,8 @@ function applyLocal(action, p) {
     if (!p.status && !p.note) delete days[p.date]; else days[p.date] = { status: p.status || '', note: p.note || '' };
   } else if (['addFood', 'updateFood', 'deleteFood', 'saveDiet'].includes(action)) {
     if (typeof Food !== 'undefined') Food.applyLocal(action, p);
+  } else if (action === 'saveHealth' || action === 'deleteHealth') {
+    if (typeof Health !== 'undefined') Health.applyLocal(action, p);
   } else if (action === 'setCategories') {
     if (typeof Cats !== 'undefined') Cats.applyLocal(action, p);
   } else if (['saveMoney', 'deleteMoney', 'saveBill', 'deleteBill', 'setSavingsItems'].includes(action)) {
@@ -272,6 +274,7 @@ async function loadSheet({ quiet = false } = {}) {
     data.tasks ||= {};
     data.work ||= { days: {} };
     data.categories ||= { items: {}, defaults: [] };
+    data.health ||= { entries: [] };
     if (hidesPeriod()) data.sheets.period = null;   // male accounts: no period tracking or analysis
     S.data = data;
     buildIndex();
@@ -645,6 +648,7 @@ function buildDay() {
   }
   wrap.append(buildWater(date));
   wrap.append(buildSleep(date));
+  if (typeof Health !== 'undefined') wrap.append(Health.build(date));
   wrap.append(buildWork(date));
 
   if (S.idx.products || S.data.sheets.buy) wrap.append(buildBoughtLink(date));
@@ -1190,22 +1194,73 @@ function renderQuickBuy() {
     fill(grid, ...show.slice(0, 24).map(n => {
       const on = boughtOn.get(norm(n)), cat = typeof Cats !== 'undefined' ? Cats.of(n) : '';
       const tileEl = h('button', { class: 'qb-tile' + (on ? ' done' : ''), type: 'button', title: on ? `Bought ${fmt(on)}: tap to change the price or date` : `Bought ${n} today`,
-        style: cat ? `--cat:${Cats.colorOf(cat)}` : '', onclick: () => buyNow(n, tileEl) },
+        style: cat ? `--cat:${Cats.colorOf(cat)}` : '', onclick: () => pickBuy(n) },
         h('span', { class: 'qb-ico' }, icon(on ? 'check' : iconFor(n, 'products'))),
         h('span', { class: 'qb-name' }, n, on ? h('small', null, `bought ${fmt(on, { day: 'numeric', month: 'short' })}`) : null));
       return tileEl;
     }));
-    if (q && !names.some(n => norm(n) === norm(q))) grid.append(h('button', { class: 'qb-tile qb-new', type: 'button', onclick: e => buyNow(q.trim(), e.currentTarget) },
+    if (q && !names.some(n => norm(n) === norm(q))) grid.append(h('button', { class: 'qb-tile qb-new', type: 'button', onclick: () => pickBuy(q.trim()) },
       h('span', { class: 'qb-ico' }, icon('plus')), h('span', { class: 'qb-name' }, `Add “${q.trim()}”`)));
     if (!grid.children.length) grid.append(h('p', { class: 'sub' }, 'Type a product to add it.'));
   };
   const search = h('input', { class: 'search', type: 'search', placeholder: 'What did you buy today?', value: q, 'aria-label': 'Search or add a product', id: 'qbSearch',
     oninput: e => { q = S.qbQuery = e.target.value; draw(); },
-    onkeydown: e => { if (e.key === 'Enter' && q.trim()) { e.preventDefault(); const hit = names.find(n => norm(n) === norm(q)); buyNow(hit || q.trim(), grid.firstElementChild); } } });
+    onkeydown: e => { if (e.key === 'Enter' && q.trim()) { e.preventDefault(); const hit = names.find(n => norm(n) === norm(q)); pickBuy(hit || q.trim()); } } });
   draw();
   fill(card,
-    h('div', { class: 'qb-head' }, h('span', { class: 'bought-bar-ico' }, icon('bolt')), h('div', null, h('h2', null, 'Quick buy'), h('p', { class: 'sub' }, 'Bought something today? Tap it. Not on the list? Type it.'))),
-    search, grid);
+    h('div', { class: 'qb-head' }, h('span', { class: 'bought-bar-ico' }, icon('bolt')), h('div', null, h('h2', null, 'Quick buy'), h('p', { class: 'sub' }, 'Bought something today? Tap it (or type it), enter the price, done.'))),
+    S.qbPick ? checkoutPanel(S.qbPick) : null,
+    S.qbPick ? null : search, S.qbPick ? null : grid);
+  if (S.qbPick) setTimeout(() => { const c = card.querySelector('.qb-checkout input[type=number]'); c?.focus(); }, 60);
+}
+
+/** the price the product cost last time (this year's lists, newest month first) */
+function lastPrice(name) {
+  for (let i = MONTHS.length - 1; i >= 0; i--) {
+    const it = (S.data.sheets.buy?.months[MONTHS[i]] || []).find(x => norm(x.product) === norm(name));
+    if (it && Number(it.cost) > 0) return Number(it.cost);
+  }
+  return null;
+}
+function pickBuy(name) {
+  name = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!name) return;
+  S.qbPick = { product: name };
+  renderQuickBuy();
+}
+/** Quick buy step 2: price (and category) for the picked product, then one tap saves it all */
+function checkoutPanel(pick) {
+  const month = MONTHS[parseKey(todayKey()).getMonth()];
+  const onList = (S.buyDraft?.items || S.data.sheets.buy?.months[month] || []).find(x => norm(x.product) === norm(pick.product));
+  const already = boughtInMonth(pick.product, month);
+  const listCost = onList && Number(onList.cost) > 0 ? Number(onList.cost) : null, prev = lastPrice(pick.product);
+  const price = h('input', { type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: '₹ Price paid', class: 'qb-price', 'aria-label': 'Price paid',
+    value: already && listCost ? listCost : '' });
+  let cat = null;
+  const picker = typeof Cats !== 'undefined' ? Cats.picker(pick.product, v => { cat = v; }) : null;
+  if (picker && !Cats.of(pick.product)) {   // guess now so the menu shows something sensible; the AI may refine it later
+    const g = Cats.guessLocal(pick.product);
+    if (g !== 'Other') { picker.value = g; cat = g; }
+  }
+  const go = async () => {
+    const v = price.value === '' ? '' : Number(price.value);
+    if (v !== '' && !(v >= 0)) return toast('Enter the price paid.', true);
+    btn.disabled = true;
+    await buyNow(pick.product, btn, v, cat);
+    btn.disabled = false;
+  };
+  price.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  const btn = h('button', { class: 'btn primary', type: 'button', onclick: go }, icon('check'), already ? ' Save price' : ' Bought today');
+  const chips = [listCost && !already ? listCost : null, prev && prev !== listCost ? prev : null].filter(Boolean);
+  return h('div', { class: 'qb-checkout' },
+    h('div', { class: 'qb-checkout-head' },
+      h('span', { class: 'qb-ico' }, icon(iconFor(pick.product, 'products'))),
+      h('div', null, h('b', null, pick.product), h('span', { class: 'muted' }, already ? `Already bought ${fmt(already)} · one price per month, so enter the total` : onList ? 'On this month’s list' : 'New this month')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Back', onclick: () => { S.qbPick = null; renderQuickBuy(); } }, icon('x'))),
+    h('div', { class: 'qb-checkout-row' }, h('label', null, 'Price paid (₹)', price), picker ? h('label', null, 'Category', picker) : null),
+    chips.length ? h('div', { class: 'chips' }, chips.map((c, i) => h('button', { class: 'chip', type: 'button', onclick: () => { price.value = c; price.focus(); } },
+      `${rupee(c)} ${i === 0 && listCost && !already ? '(planned)' : '(last time)'}`))) : null,
+    h('div', { class: 'row-actions' }, h('span', { class: 'muted qb-skip' }, 'No bill handy? Leave the price empty and add it later.'), h('span', { class: 'spacer' }), btn));
 }
 
 /** opens a bought item's row (price, date, category) */
@@ -1216,7 +1271,7 @@ function openBought(name, msg) {
 }
 
 /** marks a product bought today; adds it to this month's list first if it is not there, then asks for the price */
-async function buyNow(product, tileEl) {
+async function buyNow(product, tileEl, price = '', cat = null) {
   if (S.readOnly) return toast('This is a read-only view.', true);
   product = String(product || '').replace(/\s+/g, ' ').trim();
   if (!product) return;
@@ -1228,13 +1283,18 @@ async function buyNow(product, tileEl) {
   let it = S.buyDraft.items.find(x => norm(x.product) === norm(product));
   const added = !it;
   if (added) { it = { product, cost: '' }; S.buyDraft.items.push(it); S.buyDirty = true; }
+  if (price !== '' && price !== null && Number(price) !== Number(it.cost)) { it.cost = Number(price); S.buyDirty = true; }
+  if (cat && typeof Cats !== 'undefined' && cat !== Cats.of(it.product)) Cats.set(it.product, cat);
   const already = boughtInMonth(product, month);
-  if (already) {   // bought earlier this month (maybe ticked on Today): put it on the list if needed and ask for the price
+  if (already) {   // bought earlier this month (maybe ticked on Today): put it on the list if needed, save the price
     try {
       if (S.buyDirty) await saveBuyDraft();
       buildIndex();
+      S.qbPick = null; S.qbQuery = '';
       if (typeof Cats !== 'undefined') Cats.soon([it.product]);
-      return openBought(it.product, added ? `${it.product} was ticked on ${fmt(already)}. Add the price paid.` : undefined);
+      if (price === '' || price === null) return openBought(it.product, added ? `${it.product} was ticked on ${fmt(already)}. Add the price paid.` : undefined);
+      renderBuy();
+      return toast(`${it.product}: ${rupee(Number(price))} saved`);
     } catch (err) { if (tileEl) { tileEl.disabled = false; tileEl.classList.remove('pressed'); } return toast(err.message, true); }
   }
   try {
@@ -1242,14 +1302,14 @@ async function buyNow(product, tileEl) {
     await api('markBought', { product: it.product, date, bought: true });
     if (!S.demo) applyLocal('markBought', { product: it.product, date, bought: true });
     buildIndex();
-    S.qbQuery = '';
+    S.qbQuery = ''; S.qbPick = null;
     renderBought.pop = true;
     const noPrice = it.cost === '' || it.cost === null || it.cost === undefined;
     if (noPrice) { S.boughtOpen = true; S.boughtEditing = norm(it.product); }
     renderBuy();
     if (noPrice) setTimeout(() => { const c = $('#boughtCard .bought-edit input[type=number]'); c?.focus(); c?.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' }); }, 80);
     if (typeof Cats !== 'undefined') Cats.soon([it.product]);
-    toast(noPrice ? `${it.product} bought · add the price paid` : `${it.product} bought today`, false, { label: 'Undo', fn: () => undoBuyNow(it.product, date, added) });
+    toast(noPrice ? `${it.product} bought · add the price paid` : `${it.product} bought today · ${rupee(Number(it.cost))}`, false, { label: 'Undo', fn: () => undoBuyNow(it.product, date, added) });
   } catch (err) {
     if (tileEl) { tileEl.disabled = false; tileEl.classList.remove('pressed'); }
     toast(err.message, true);
@@ -1936,7 +1996,7 @@ function analyzeSpending() {
  * ======================================================= */
 const VIEWS = [
   ['overview', 'Overview'], ['dos', 'Daily Dos'], ['habits', 'Habits'],
-  ['period', 'Period cycle'], ['weight', 'Weight'], ['sleep', 'Sleep'], ['work', 'Work'], ['spending', 'Spending & restock']
+  ['period', 'Period cycle'], ['weight', 'Weight'], ['sleep', 'Sleep'], ['work', 'Work'], ['spending', 'Spending & restock'], ['health', 'Health']
 ];
 
 const views = () => VIEWS.filter(([v]) => !(v === 'period' && hidesPeriod()));
@@ -1979,7 +2039,7 @@ function renderAnalysis() {
   fill(body, );
   const win = analysisWindow();
   $('#analysisSub').textContent = windowLabel(win);
-  const fn = { overview: viewOverview, dos: (w, b) => viewGrid('dos', w, b), habits: (w, b) => viewGrid('habits', w, b), period: viewPeriod, weight: viewWeight, sleep: viewSleep, work: viewWork, spending: viewSpending }[S.view];
+  const fn = { overview: viewOverview, dos: (w, b) => viewGrid('dos', w, b), habits: (w, b) => viewGrid('habits', w, b), period: viewPeriod, weight: viewWeight, sleep: viewSleep, work: viewWork, spending: viewSpending, health: (w, b) => Health.view(w, b) }[S.view];
   fn(win, body);
 }
 
@@ -3454,10 +3514,12 @@ function watchMessages() {
     if (!open) next();
   };
   S.msgUnsub = Account.watchMessages(S.user.email, list => { latest = list.filter(m => !m.seenAt); process(); });
+  if (typeof Health !== 'undefined' && S.user.role !== 'admin') Health.watch();   // own medicine reminders
   return firstDone;
 }
 function stopWatchingMessages() {
   if (S.msgUnsub) { S.msgUnsub(); S.msgUnsub = null; }
+  if (typeof Health !== 'undefined') Health.stop();
   clearTimeout(S.msgTimer);
 }
 
@@ -3789,8 +3851,8 @@ function buildPlan() {
  * The agent loop and the data tools run here; Code.gs only proxies to Groq.
  * Tools return aggregates and short series, never free-text notes.
  * ======================================================= */
-const AI_METRICS = ['dos', 'habits', 'sleep', 'weight', 'water', 'work', 'spending', 'money', 'food', 'period'];
-const AI_NAME = { dos: 'Daily Dos', habits: 'Habits', sleep: 'Sleep', weight: 'Weight', water: 'Water', work: 'Work location', spending: 'Spending', money: 'Money', food: 'Food', period: 'Period cycle' };
+const AI_METRICS = ['dos', 'habits', 'sleep', 'weight', 'water', 'work', 'spending', 'money', 'health', 'food', 'period'];
+const AI_NAME = { dos: 'Daily Dos', habits: 'Habits', sleep: 'Sleep', weight: 'Weight', water: 'Water', work: 'Work location', spending: 'Spending', money: 'Money', health: 'Health', food: 'Food', period: 'Period cycle' };
 S.chat = { msgs: [], ui: [], reports: [], busy: false, paint: null };
 
 const r1 = x => x === null || x === undefined || isNaN(x) ? null : Math.round(x * 10) / 10;
@@ -3877,6 +3939,10 @@ function summaryOf(metric, win) {
       note: 'Calories are estimates the user logged or corrected.'
     };
   }
+  if (metric === 'health') {
+    if (typeof Health === 'undefined') return { available: false };
+    return Health.summary(a, b);
+  }
   if (metric === 'money') {
     if (typeof Money === 'undefined') return { available: false };
     return Money.summary(a, b);
@@ -3934,7 +4000,7 @@ function runTool(name, a) {
       const A = analyzeWork(win);
       return { metric: 'work', from: win[0], to: win[1], months: A.months.map((m, i) => ({ month: m, ...A.perMonth[i] })) };
     }
-    if (a.metric === 'spending' || a.metric === 'period' || a.metric === 'money') return { metric: a.metric, ...summaryOf(a.metric, win) };
+    if (a.metric === 'spending' || a.metric === 'period' || a.metric === 'money' || a.metric === 'health') return { metric: a.metric, ...summaryOf(a.metric, win) };
     const raw = seriesPoints(a.metric, win), pts = bucket(raw);
     return { metric: a.metric, from: win[0], to: win[1], averaged_per_week: pts.length !== raw.length, points: pts.map(([date, value]) => ({ date, value })) };
   }
@@ -4019,6 +4085,7 @@ function chartImage(spec) {
 function tilesFor(metric, s) {
   const v = (x, suf = '') => x === null || x === undefined ? '—' : x + suf;
   if (metric === 'food') return s.days_logged ? [['Average', v(s.avg_per_logged_day.kcal, ' kcal')], ['Target', s.target ? s.target.kcal + ' kcal' : '—'], ['Protein', v(s.avg_per_logged_day.protein_g, ' g')], ['Days logged', s.days_logged]] : [];
+  if (metric === 'health') return [['Sick days', String(s.sick_days)], ['Spells', String(s.spells.length)]];
   if (metric === 'money') return s.tracking_since ? [['Balance now', rupee(s.balance_now)], ['Income', rupee(s.period.income)], ['Spent', rupee(s.period.spent)], ['Saved', rupee(s.period.saved)]] : [];
   if (metric === 'period') return s.periods_logged ? [['Average cycle', v(s.avg_cycle_days, ' d')], ['Next expected', s.next_period_expected ? fmt(s.next_period_expected) : '—'], ['Average length', v(s.avg_period_days, ' d')]] : [];
   if (metric === 'dos' || metric === 'habits') return s.days_logged ? [['Average done', v(s.avg_completion_pct, '%')], ['Days logged', s.days_logged], ['Best', s.best_items?.[0]?.name || '—']] : [];

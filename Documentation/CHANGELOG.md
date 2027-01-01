@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01
+- **Fixed** Food: **Set up my target** opens the form right where the summary was (it used to open at the top of the page, out of sight). The form also asks for height and today's weight when they are missing.
+- **Added** A new year's file takes height, water goal, date of birth, activity and goal from last year's file, and uses last year's latest weight until a new one is logged, so the calorie target works from 1 January. **Paste the new `Code.gs` and deploy a New version.** Previous version on the branch `backup-before-food-setup`.
+
 ## 2026-12-30
 - **Changed** Today: **Bought today** now only shows what was bought that day (with prices) and a **Log a purchase in Buy list** button; buying itself happens in Buy list → Quick buy. Previous version on the branch `backup-before-today-buy`.
 - **Added** Buy list **Quick buy**: log anything bought today right on the Buy list page. Tap a product or type a new one; it goes on this month's list, is marked bought today and asks for the price. Products already bought this month (also ones ticked on Today) open their row to add or change the price. Undo takes a new item off the list again.

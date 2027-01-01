@@ -22,7 +22,7 @@ const Food = (() => {
 
   /** The day's targets, or { missing:[...] } when something needed is not set yet. */
   function targets(date) {
-    const diet = S.data.diet || {}, cm = S.data.profile?.height, lw = latestWeigh(date) || latestWeigh(S.idx.last);
+    const diet = S.data.diet || {}, cm = S.data.profile?.height, lw = latestWeigh(date) || latestWeigh(S.idx.last) || S.data.lastYearWeight || null;
     const gender = S.user?.gender || '';
     const missing = [];
     if (!diet.dob || !diet.activity || !diet.goal) missing.push('your date of birth, activity and goal');
@@ -83,7 +83,7 @@ const Food = (() => {
       return h('div', { class: 'card food-summary' },
         h('div', { class: 'food-big' }, h('span', { class: 'food-kcal' }, String(Math.round(tot.kcal))), h('span', { class: 'muted' }, 'kcal eaten')),
         h('p', { class: 'sub' }, `To see your daily target, add ${t.missing.join(', ')}.`),
-        h('div', { class: 'row-actions' }, h('button', { class: 'btn small primary', type: 'button', onclick: () => { F.setup = true; render(); } }, icon('target'), ' Set up my target')),
+        h('div', { class: 'row-actions' }, h('button', { class: 'btn small primary', type: 'button', onclick: () => { F.setup = true; F.scroll = true; render(); } }, icon('target'), ' Set up my target')),
         macroLine(tot));
     }
     const left = t.kcal - tot.kcal;
@@ -100,7 +100,7 @@ const Food = (() => {
           : h('p', { class: 'sub' }, `Your body burns about ${Math.round(t.bmr)} kcal at rest (Mifflin-St Jeor, from ${t.kg} kg, ${S.data.profile.height} cm, age ${ageOn(S.data.diet.dob, date)}). `
             + `With ${S.data.diet.activity.toLowerCase()} activity that is about ${Math.round(t.tdee)} kcal a day; your goal (${S.data.diet.goal.toLowerCase()}) sets the target to ${t.kcal} kcal. `
             + `Protein ${t.protein} g (${S.data.diet.goal === 'Lose' ? 1.4 : S.data.diet.goal === 'Gain' ? 1.6 : 1.2} g per kg), fat 25% of calories, carbs the rest. These are estimates, not medical advice.`),
-        h('button', { class: 'linkbtn', type: 'button', onclick: () => { F.setup = true; render(); } }, 'Change my details or target')));
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => { F.setup = true; F.scroll = true; render(); } }, 'Change my details or target')));
   }
   const macroLine = tot => h('p', { class: 'sub food-macro-line' }, `Protein ${r1(tot.protein)} g · Carbs ${r1(tot.carbs)} g · Fat ${r1(tot.fat)} g`);
 
@@ -110,14 +110,24 @@ const Food = (() => {
     const act = h('select', { required: true }, h('option', { value: '' }, 'Choose…'), ACTIVITY.map(([v, , l]) => { const o = h('option', { value: v }, `${v}: ${l}`); if (d.activity === v) o.selected = true; return o; }));
     const goal = h('select', { required: true }, GOALS.map(([v, l]) => { const o = h('option', { value: v }, l); if ((d.goal || 'Keep') === v) o.selected = true; return o; }));
     const fixed = h('input', { type: 'number', min: '800', max: '6000', step: '10', placeholder: 'Calculated', value: d.target || '', inputmode: 'numeric' });
-    const gender = S.user?.gender;
+    const gender = S.user?.gender, prof = S.data.profile || {};
+    const height = h('input', { type: 'number', min: '80', max: '250', step: '0.1', inputmode: 'decimal', placeholder: 'e.g. 160', value: prof.height || '' });
+    const needW = !(latestWeigh(S.idx.last) || S.data.lastYearWeight);
+    const weight = h('input', { type: 'number', min: '20', max: '300', step: '0.1', inputmode: 'decimal', placeholder: 'e.g. 62.5' });
     return h('form', { class: 'card settings food-setup', onsubmit: async e => {
       e.preventDefault();
       const p = { dob: dob.value, activity: act.value, goal: goal.value, target: fixed.value ? Number(fixed.value) : '' };
       if (!p.dob || !p.activity) return toast('Fill in your date of birth and activity.', true);
       if (p.target !== '' && !(p.target >= 800 && p.target <= 6000)) return toast('Calorie target should be between 800 and 6000.', true);
+      const hv = Number(height.value);
+      if (!prof.height && !(hv >= 80 && hv <= 250)) return toast('Enter your height in cm (80 to 250).', true);
+      const wv = Number(weight.value);
+      if (needW && !(wv >= 20 && wv <= 300)) return toast('Enter your weight in kg.', true);
       F.setup = false;
       await sendQuick('saveDiet', p);
+      if (!prof.height || (hv && hv !== prof.height)) await sendQuick('saveProfile', { height: hv, waterGoal: prof.waterGoal || 2000, tumbler: prof.tumbler || 250 });
+      if (needW) { await sendQuick('saveDays', { days: [{ date: clampDate(todayKey()), grid: { products: {}, dos: {}, habits: {} }, weight: { m: wv } }] }); buildIndex(); }
+      toast('Target set');
       render();
     } },
       h('h2', null, 'Your calorie target'),
@@ -125,8 +135,9 @@ const Food = (() => {
       h('label', null, 'Date of birth', dob),
       h('label', null, 'Activity', act),
       h('label', null, 'Goal', goal),
+      h('label', null, 'Height (cm)', height),
+      needW ? h('label', null, 'Weight today (kg)', weight) : null,
       h('label', null, 'Fixed target (optional, kcal)', fixed),
-      !S.data.profile?.height ? h('p', { class: 'sub err' }, 'Add your height in Settings → Body & water too.') : null,
       h('div', { class: 'row-actions' },
         h('button', { class: 'btn ghost', type: 'button', onclick: () => { F.setup = false; render(); } }, 'Cancel'),
         h('span', { class: 'spacer' }),
@@ -279,8 +290,13 @@ const Food = (() => {
     if (!F.date || F.date < S.idx.first || F.date > S.idx.last) F.date = clampDate(todayKey());
     const needSetup = F.setup;
     fill(body, dateBar(),
-      needSetup ? h('div', { class: 'settings-grid' }, setupCard()) : null,
-      h('div', { class: 'food-layout' }, h('div', { class: 'food-col' }, summaryCard(F.date), logCard(F.date)), h('div', { class: 'food-col' }, addCard(F.date))));
+      h('div', { class: 'food-layout' }, h('div', { class: 'food-col' }, needSetup ? setupCard() : summaryCard(F.date), logCard(F.date)), h('div', { class: 'food-col' }, addCard(F.date))));
+    if (needSetup && F.scroll) {   // the form opens where the button was: bring it into view
+      F.scroll = false;
+      const card = body.querySelector('.food-setup');
+      card?.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' });
+      setTimeout(() => card?.querySelector('input,select')?.focus({ preventScroll: true }), 300);
+    }
   }
 
   return { render, applyLocal, targets, sum };

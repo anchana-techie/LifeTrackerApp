@@ -71,6 +71,7 @@ function doPost(e) {
           case 'read':
             result = target.readOnly ? readCompletion_(ss) : readAll_(ss);
             if (!target.readOnly && !Object.keys(result.categories.items).length) result.categories = carryCategories_(auth, req, ss);
+            if (!target.readOnly) carryBody_(auth, req, ss, result);
             break;
           case 'setCategories': result = setCategories_(ss, req); break;
           case 'saveDay':      result = saveDay_(ss, req); break;
@@ -1696,6 +1697,33 @@ function carryCategories_(auth, req, ss) {
     setCategories_(ss, { items: items });
     return readCategories_(ss);
   } catch (e) { return empty; }
+}
+
+/** A new year's file: height, water goal, date of birth, activity and goal come from last year's file (copied in),
+ *  and result.lastYearWeight is last year's latest weight until this year has one. */
+function carryBody_(auth, req, ss, result) {
+  var hasWeight = result.sheets && result.sheets.weight && (Object.keys(result.sheets.weight.entries).length || Object.keys(result.sheets.weight.night).length);
+  var needBody = !result.profile.height || !result.diet.dob;
+  if (!needBody && hasWeight) return;
+  try {
+    var prev = fsGet_('document_link/' + auth.uid + '_' + (parseYear_(req.year) - 1), auth.token);
+    var id = prev && fsStr_(prev, 'driveFileId');
+    if (!id) return;
+    var old = SpreadsheetApp.openById(id), tz = old.getSpreadsheetTimeZone();
+    if (needBody) {
+      var p = readProfile_(old), d = readDiet_(old, tz);
+      if (!result.profile.height && p.height) {
+        saveProfile_(ss, { height: p.height, waterGoal: result.profile.waterGoal || p.waterGoal || 2000, tumbler: result.profile.tumbler || p.tumbler || 250 });
+        result.profile = readProfile_(ss);
+      }
+      if (!result.diet.dob && d.dob && d.activity && d.goal) { saveDiet_(ss, { dob: d.dob, activity: d.activity, goal: d.goal, target: d.target || '' }); result.diet = readDiet_(ss, ss.getSpreadsheetTimeZone()); }
+    }
+    if (!hasWeight) {
+      var w = parseWeight_(findSheet_(old, SHEETS.weight), tz), best = null;
+      Object.keys(w.entries).concat(Object.keys(w.night)).forEach(function (k) { if (!best || k > best) best = k; });
+      if (best) result.lastYearWeight = { date: best, kg: w.night[best] != null ? w.night[best] : w.entries[best] };
+    }
+  } catch (e) { /* nothing to carry */ }
 }
 
 /** AI guess: req.products (names), req.categories (the person's list). Returns { map: { product: category } }. */
